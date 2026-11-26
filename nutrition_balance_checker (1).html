@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>栄養バランスチェックツール</title>
+<style>
+:root{--ink:#263238;--muted:#66747b;--line:#e3e9e8;--bg:#f4f8f6;--green:#26856b;--mint:#e5f4ed;--orange:#f2a65a;--red:#d96c61}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
+header{background:linear-gradient(120deg,#176b59,#36a181);color:white;padding:28px 18px 34px}
+.head{max-width:1000px;margin:auto}
+h1{font-size:clamp(1.5rem,4vw,2.15rem);margin:0 0 8px}
+header p{margin:0;opacity:.92}
+main{max-width:1000px;margin:-16px auto 40px;padding:0 16px;display:grid;grid-template-columns:1.1fr .9fr;gap:18px}
+.panel{background:white;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 5px 18px #173e3010}
+h2{font-size:1.12rem;margin:0 0 14px}
+label{display:block;font-weight:650;margin:14px 0 7px}
+input,textarea,select{font:inherit;width:100%;border:1px solid #ccd8d3;border-radius:10px;padding:11px 12px;background:#fff;color:var(--ink)}
+textarea{min-height:190px;resize:vertical;line-height:1.8}
+.hint{font-size:.86rem;color:var(--muted);line-height:1.6}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+button{border:0;border-radius:10px;padding:11px 16px;font:inherit;font-weight:700;cursor:pointer}
+.primary{background:var(--green);color:white;flex:1}
+.secondary{background:#edf3f0;color:#35584d}
+button:hover{filter:brightness(.97)}
+.result{display:none}
+.scoreline{display:flex;align-items:center;gap:16px;padding:14px;background:var(--mint);border-radius:14px}
+.score{font-size:2.5rem;font-weight:800;color:var(--green);line-height:1}
+.score small{font-size:.9rem;font-weight:600}
+.verdict{font-weight:750;font-size:1.05rem}
+.tags{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.tag{font-size:.82rem;padding:6px 10px;border-radius:999px;background:#edf3f0}
+.tag.ok{background:#e5f4ed;color:#176b59}.tag.miss{background:#fff0e8;color:#9b4c24}
+ul{padding-left:1.25rem;line-height:1.75}
+canvas{width:100%;max-width:380px;display:block;margin:8px auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric{padding:12px;border:1px solid var(--line);border-radius:12px}
+.metric b{display:block;font-size:1.2rem}
+.metric span{font-size:.8rem;color:var(--muted)}
+.note{font-size:.8rem;color:var(--muted);line-height:1.6;margin-top:14px}
+.full{grid-column:1/-1}
+@media(max-width:760px){main{grid-template-columns:1fr}.full{grid-column:auto}}
+</style>
+</head>
+<body>
+<header><div class="head">
+<h1>🥗 栄養バランスチェック</h1>
+<p>献立を入力して、料理の組み合わせや食品グループを確認しよう。</p>
+</div></header>
+<main>
+<section class="panel">
+<h2>📝 献立を入力</h2>
+<label for="mealName">献立名（任意）</label>
+<input id="mealName" placeholder="例：11月26日の給食">
+<label for="menu">料理名・食品名</label>
+<textarea id="menu" placeholder="例：&#10;ごはん&#10;鮭の塩焼き&#10;ほうれん草のおひたし&#10;豆腐とわかめのみそ汁&#10;みかん&#10;牛乳"></textarea>
+<p class="hint">入力した文章に含まれる料理名・食材名の文字を読み取り、キーワードに合う食品グループを判定します。例：「野菜たっぷりのカレー」なら「野菜」「カレー」などを手がかりにします。</p>
+<div class="actions">
+<button class="primary" id="check">バランスをチェック</button>
+<button class="secondary" id="sample">例を入力</button>
+<button class="secondary" id="clear">クリア</button>
+</div>
+</section>
+<section class="panel result" id="result" aria-live="polite">
+<h2>📊 チェック結果</h2>
+<div class="scoreline"><div class="score"><span id="score">0</span><small> / 100</small></div><div><div class="verdict" id="verdict">結果</div><div class="hint" id="summary"></div></div></div>
+<div class="tags" id="tags"></div>
+<h2 style="margin-top:20px">💡 改善ポイント</h2>
+<ul id="advice"></ul>
+<p class="note">入力された文字と登録キーワードの一致から食品グループを推定しています。料理名だけでは中に入っている食材をすべて判別できないため、できるだけ食材名も入力してください。実際の栄養量は分量・調理法・材料によって変わります。</p>
+</section>
+<section class="panel result" id="details">
+<h2>🍀 食品グループの確認</h2>
+<div class="grid" id="groups"></div>
+</section>
+<section class="panel result" id="chartPanel">
+<h2>📈 バランスの見える化</h2>
+<canvas id="chart" width="420" height="340" aria-label="食品グループの充実度グラフ"></canvas>
+<p class="note">グラフは入力内容に含まれる食品グループの目安です。必要な栄養量を測定するものではありません。</p>
+</section>
+<section class="panel full">
+<h2>🔎 判定の見方</h2>
+<p class="hint">主食はエネルギー源、主菜は体をつくるもと、副菜や汁物は野菜・海藻・きのこなどを取り入れる機会になります。乳製品や果物も、献立全体で組み合わせを確認しましょう。</p>
+</section>
+</main>
+<script>
+const groups = [
+ {id:"staple",name:"主食",desc:"ごはん・パン・めん・いも",keys:["ごはん","白米","米","玄米","おにぎり","おかゆ","雑炊","パン","食パン","ロールパン","フランスパン","うどん","そば","蕎麦","ラーメン","中華めん","パスタ","スパゲッティ","マカロニ","もち","チャーハン","ピラフ","焼きそば","お好み焼き","小麦","じゃがいも","さつまいも","さといも","里芋"]},
+ {id:"main",name:"主菜",desc:"肉・魚・卵・大豆製品",keys:["肉","鶏","とり肉","豚","牛","ひき肉","ハンバーグ","肉団子","焼き鳥","からあげ","唐揚げ","魚","鮭","さけ","さば","鯖","あじ","さんま","まぐろ","ツナ","かつお","ぶり","たら","えび","いか","たこ","卵","たまご","玉子","目玉焼き","卵焼き","豆腐","とうふ","納豆","厚揚げ","油揚げ","大豆","豆乳","高野豆腐"]},
+ {id:"side",name:"副菜",desc:"野菜・きのこ・海藻",keys:["野菜","サラダ","キャベツ","レタス","ほうれん草","小松菜","にんじん","人参","大根","ごぼう","ブロッコリー","トマト","きゅうり","なす","ピーマン","かぼちゃ","玉ねぎ","たまねぎ","きのこ","しいたけ","しめじ","えのき","まいたけ","わかめ","ひじき","海藻","もやし","白菜","漬物","おひたし","きんぴら","煮物","切干大根","れんこん","オクラ","コーン","とうもろこし","枝豆","ねぎ","ねぎ","にら","セロリ","アスパラ","山菜"]},
+ {id:"dairy",name:"乳製品",desc:"牛乳・ヨーグルト・チーズ",keys:["牛乳","ミルク","ヨーグルト","チーズ","乳製品","スキムミルク","生クリーム","バター"]},
+ {id:"fruit",name:"果物",desc:"くだもの",keys:["果物","フルーツ","りんご","みかん","バナナ","キウイ","いちご","ぶどう","なし","梨","もも","桃","柿","オレンジ","パイン","パイナップル","メロン","すいか","スイカ","グレープフルーツ","レモン"]},
+ {id:"soup",name:"汁物・飲み物",desc:"みそ汁・スープなど",keys:["みそ汁","味噌汁","スープ","ポタージュ","コンソメ","すまし汁","汁物","お茶","水","麦茶"]}
+];
+const $=id=>document.getElementById(id);
+const sample="ごはん\n鮭の塩焼き\nほうれん草のおひたし\n豆腐とわかめのみそ汁\nみかん\n牛乳";
+$("sample").onclick=()=>$("menu").value=sample;
+$("clear").onclick=()=>{$("menu").value="";$("mealName").value="";$("result").style.display=$("details").style.display=$("chartPanel").style.display="none"};
+$("check").onclick=()=>{
+ const lines=$("menu").value.split(/\n|、|,/).map(x=>x.trim()).filter(Boolean);
+ if(!lines.length){alert("料理名や食品名を入力してください。");return;}
+ const found={};groups.forEach(g=>found[g.id]=[]);
+ // 入力文全体を料理名・食材キーワードと照合。1つの料理に複数の食品グループが含まれる場合は両方に分類する。
+ const fullText=lines.join(" ").toLowerCase();
+ lines.forEach(line=>{
+   const text=line.toLowerCase();
+   groups.forEach(g=>{
+     const hits=g.keys.filter(k=>text.includes(k.toLowerCase()) || (lines.length===1 && fullText.includes(k.toLowerCase())));
+     if(hits.length && !found[g.id].includes(line)) found[g.id].push(line);
+   });
+ });
+ const present=groups.filter(g=>found[g.id].length);
+ const core=["staple","main","side"];
+ const coreCount=core.filter(id=>found[id].length).length;
+ const extras=["dairy","fruit"].filter(id=>found[id].length).length;
+ const soup=found.soup.length?1:0;
+ // This is a simple composition checklist, not a nutrient calculation.
+ const score=Math.min(100,Math.round((coreCount/3)*65+(extras/2)*25+soup*10));
+ $("score").textContent=score;
+ $("verdict").textContent=score>=90?"食品グループが幅広くそろっています":score>=65?"基本の組み合わせを確認できています":score>=40?"いくつかのグループを足せそうです":"入力内容からは不足が多そうです";
+ $("summary").textContent=`${lines.length}品を確認・${present.length}グループを検出`;
+ $("tags").innerHTML=groups.map(g=>`<span class="tag ${found[g.id].length?"ok":"miss"}">${found[g.id].length?"✓":"＋"} ${g.name}</span>`).join("");
+ $("groups").innerHTML=groups.map(g=>`<div class="metric"><b>${found[g.id].length?"✓ あり":"－ なし"}</b><span>${g.name}：${g.desc}</span><p class="hint">${found[g.id].length?found[g.id].join("、"):"該当する料理・食材が見つかりません"}</p></div>`).join("");
+ const advice=[];
+ if(!found.staple.length)advice.push("主食が見当たりません。ごはん・パン・めん類などを組み合わせてみましょう。");
+ if(!found.main.length)advice.push("主菜が見当たりません。魚・肉・卵・豆腐などを使った料理を検討しましょう。");
+ if(!found.side.length)advice.push("副菜が見当たりません。野菜・きのこ・海藻を使った小鉢やサラダを加えると、食品の種類が広がります。");
+ if(!found.dairy.length)advice.push("乳製品は見当たりません。献立全体や別の食事で、牛乳・ヨーグルト・チーズなどを取り入れているか確認しましょう。");
+ if(!found.fruit.length)advice.push("果物は見当たりません。必要に応じて季節の果物を組み合わせてみましょう。");
+ if(!found.soup.length)advice.push("汁物・飲み物は見当たりません。汁物を付ける場合は、塩分が多くなりすぎないよう味付けにも気を配りましょう。");
+ if(!advice.length)advice.push("食品グループが幅広く含まれています。食材の種類や量、味付け、調理法も確認しましょう。");
+ $("advice").innerHTML=advice.map(x=>`<li>${x}</li>`).join("");
+ ["result","details","chartPanel"].forEach(id=>$(id).style.display="block");
+ drawChart(groups.map(g=>({label:g.name,value:found[g.id].length?1:0})));
+};
+function drawChart(data){
+ const c=$("chart"),ctx=c.getContext("2d"),w=c.width,h=c.height,cx=w/2,cy=h/2+5,r=112,n=data.length;
+ ctx.clearRect(0,0,w,h);ctx.font="13px sans-serif";ctx.textAlign="center";
+ for(let level=1;level<=4;level++){
+   ctx.beginPath();for(let i=0;i<n;i++){const a=-Math.PI/2+i*2*Math.PI/n,rr=r*level/4,x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();ctx.strokeStyle="#dce6e1";ctx.stroke();
+ }
+ data.forEach((d,i)=>{const a=-Math.PI/2+i*2*Math.PI/n,x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.strokeStyle="#dce6e1";ctx.stroke();ctx.fillStyle="#52645d";ctx.fillText(d.label,cx+Math.cos(a)*(r+25),cy+Math.sin(a)*(r+25)+4);});
+ ctx.beginPath();data.forEach((d,i)=>{const a=-Math.PI/2+i*2*Math.PI/n,rr=r*(d.value?1:.08),x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();ctx.fillStyle="rgba(38,133,107,.22)";ctx.fill();ctx.strokeStyle="#26856b";ctx.lineWidth=2;ctx.stroke();
+}
+</script>
+</body>
+</html>
